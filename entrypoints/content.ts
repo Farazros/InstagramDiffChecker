@@ -144,13 +144,6 @@ function usernamesIn(dialog: HTMLElement): string[] {
   return [...names];
 }
 
-function closeDialog(dialog: HTMLElement) {
-  const icon = dialog.querySelector<SVGElement>('svg[aria-label="Close"], svg[aria-label="Stäng"], svg[aria-label="Cerrar"], svg[aria-label="Fermer"]');
-  const button = icon?.closest<HTMLElement>('[role="button"], button');
-  if (button) button.click();
-  else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-}
-
 function scrollContainer(dialog: HTMLElement): HTMLElement {
   const candidates = [dialog, ...dialog.querySelectorAll<HTMLElement>("div")];
   const scrollable = candidates.filter((element) => {
@@ -180,9 +173,10 @@ async function collect(kind: CollectionKind) {
 
     const allNames = new Set<string>();
     let noNewRounds = 0;
-    let lastHeight = 0;
 
-    for (let step = 0; step < 2_000; step += 1) {
+    // Instagram may pause list loading for an arbitrary amount of time. Keep
+    // waiting until the exact total is reached or the user explicitly cancels.
+    while (true) {
       if (cancelled) throw new Error("Collection cancelled.");
       const before = allNames.size;
       usernamesIn(dialog).forEach((name) => allNames.add(name));
@@ -192,16 +186,11 @@ async function collect(kind: CollectionKind) {
       if (expected !== null && allNames.size >= expected) break;
 
       const scroller = scrollContainer(dialog);
-      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
-      const heightStable = scroller.scrollHeight === lastHeight;
-      if (atBottom && heightStable && noNewRounds >= 14) break;
-      lastHeight = scroller.scrollHeight;
-
       scroller.scrollTop = scroller.scrollHeight;
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: Math.max(600, scroller.clientHeight), bubbles: true }));
       scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
       browser.runtime.sendMessage({ type: "IG_PROGRESS", kind, count: allNames.size, expected }).catch(() => {});
-      await sleep(noNewRounds > 5 ? 900 : 525);
+      await sleep(noNewRounds > 5 ? 1_500 : 525);
     }
 
     usernamesIn(dialog).forEach((name) => allNames.add(name));
@@ -212,7 +201,6 @@ async function collect(kind: CollectionKind) {
     if (!usernames.length && expected !== 0) throw new Error("No usernames were found. Instagram may have changed its page layout.");
     return { username, kind, usernames, expected, complete };
   } finally {
-    if (dialog) closeDialog(dialog);
     collecting = false;
   }
 }
